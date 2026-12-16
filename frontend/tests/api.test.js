@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+const storage=new Map();
+globalThis.location={hostname:'127.0.0.1'};
+globalThis.sessionStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+globalThis.window=new EventTarget();
+const {api,session}=await import('../services/api.js');
+const mock=(status,data,check=()=>{})=>{globalThis.fetch=async (url,opts)=>{check(url,opts);return new Response(status===204?null:JSON.stringify(data),{status});};};
+test('public request',async()=>{session.clear();mock(200,[1],(url,o)=>{assert.equal(url,'http://127.0.0.1:8000/api/categories');assert.equal(o.headers.Authorization,undefined);});assert.deepEqual(await api('/categories'),[1]);});
+test('bearer and JSON request',async()=>{session.set('test-value');mock(201,{id:1},(url,o)=>{assert.equal(o.headers.Authorization,'Bearer test-value');assert.equal(o.method,'POST');assert.equal(o.body,'{"name":"PC"}');});assert.equal((await api('/assets','POST',{name:'PC'})).id,1);});
+test('delete 204',async()=>{mock(204,null);assert.equal(await api('/assets/1','DELETE'),null);});
+test('401 expires session',async()=>{let fired=false;window.addEventListener('session-expired',()=>fired=true,{once:true});session.set('expired');mock(401,{detail:'Invalid'});await assert.rejects(api('/assets'),/Invalid/);assert.equal(session.token,'');assert.equal(fired,true);});
+test('403 preserves session',async()=>{session.set('test-value');mock(403,{detail:'Forbidden'});await assert.rejects(api('/assets','POST',{}),/Forbidden/);assert.equal(session.token,'test-value');});
+test('validation detail',async()=>{mock(422,{detail:[{msg:'Invalid field'}]});await assert.rejects(api('/assets','POST',{}),/Invalid field/);});
+test('network error',async()=>{globalThis.fetch=async()=>{throw new Error('offline')};await assert.rejects(api('/assets'),/Не вдалося/);});
+test('logout clears session',()=>{session.set('test-value');session.clear();assert.equal(session.token,'');});
