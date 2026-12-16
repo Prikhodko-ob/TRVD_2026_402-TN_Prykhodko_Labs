@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.db
+.env
+.pytest_cache/
+frontend/node_modules/
+frontend/vendor/*.js
